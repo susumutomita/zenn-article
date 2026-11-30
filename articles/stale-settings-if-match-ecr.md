@@ -6,7 +6,7 @@ topics: ["aws", "ecr", "http", "oss"]
 published: true
 ---
 
-設定画面を開いたままにしている間に、別の人がCLIで設定を変えたとします。そのあと画面で保存したら、CLIの変更を上書きしてよいでしょうか。
+設定画面を開いたままにしている間に、別の人がSDKで設定を変えたとします。そのあと画面で保存したら、先に入った変更を上書きしてよいでしょうか。
 
 この記事は、管理画面とAPIの両方から同じ設定を変更できるサービスを作る人向けです。TenkaCloud SimulatorのECRリポジトリ設定を例に、古い画面からの保存をデータベースまで一貫して止める方法を紹介します。対象は2026年11月30日にマージした[PR #676](https://github.com/susumutomita/TenkaCloudSimulator/pull/676)と、保存失敗時のテストを追加した[PR #677](https://github.com/susumutomita/TenkaCloudSimulator/pull/677)です。
 
@@ -22,7 +22,7 @@ ECRでは、リポジトリのイメージタグを上書きできるかどう�
 
 ## チェックと保存を別々にしない
 
-画面で保存直前に設定を読み直すだけでは、その読み取りから書き込みまでの間にSDKの更新が入れます。そこで、Simulatorでは版の照合と更新を同じSQLiteトランザクションで行います。別の変更が先に確定していれば書き込まず、保存に失敗した場合は設定も版も変えません。
+画面で保存直前に設定を読み直すだけでは、その読み取りから書き込みまでの間にSDKの更新が入れます。そこで、Simulatorでは版の照合と更新を同じSQLiteトランザクションで行います。別の変更が先に確定していれば書き込まず、保存に失敗した場合は、設定と版をどちらも変更せずに終えます。
 
 画面は保存の応答だけで成功にせず、通常のECR APIで保存後の値を読み返します。[AWSのPutImageTagMutability](https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_PutImageTagMutability.html)には、この画面用の条件付き保存はありません。SimulatorでもSDKが呼ぶAWS互換APIの形式は変えず、条件付き保存はローカルの画面専用です。
 
