@@ -6,7 +6,7 @@ topics: ["aws", "organizations", "sqlite", "tenkacloud"]
 published: true
 ---
 
-AWS Organizationsで組織単位（OU）にアカウントを移すとき、`MoveAccount`の成功だけで確認を終えると、別のAPIから古い親が返る、再起動で移動が消える、といった問題は見つかりません。
+AWS Organizationsでアカウントを組織単位（OU）へ移します。`MoveAccount`の成功だけで確認を終えると、別のAPIが古い親を返す問題や、再起動後に移動が消える問題を見落とします。
 
 この記事では、AWS SDKの基本操作を知っている方向けに、TenkaCloudSimulatorのローカル環境で、移動前と移動後にどこを読み戻せばよいかを紹介します。対象は2026年12月2日にマージされた[コミット`9ed1954`](https://github.com/susumutomita/TenkaCloudSimulator/commit/9ed1954c1e0298981608ce69277038cdb5d2466e)です。
 
