@@ -47,6 +47,12 @@ published: false
 
 温度データを渡せるかは、読み戻した演習用のPythonハンドラーに、別のWeb Worker内のPython/WASIで模擬計測を入力して確かめます。ここはSimulatorのLambda Invokeを再現したと主張する部分ではありません。扱うコードを演習用の既知の版に絞り、設定参照には読み取った値だけを渡しています。判定中に別のリビジョンへ更新されていたら、古い版の結果でクリアにしません。さらに、ストレージの公開制限、一時ポリシーの解除、営業再開も読み戻してから判定します。[読み戻しと判定](https://github.com/susumutomita/TenkaCloud/blob/58c4c004c63e1ff7252564debd03ddf21adc4d6e/examples/keep-it-cold/practice/shared-practice.mjs#L158)/[Python/WASI側の実行](https://github.com/susumutomita/TenkaCloud/blob/58c4c004c63e1ff7252564debd03ddf21adc4d6e/examples/keep-it-cold/practice/recovery-runtime.mjs)
 
+## 4. 配信するファイルが変わったら、URLも変える
+
+Linuxは動いたものの、そのままではCloudflare Pagesに置けません。たとえばSimulatorの実行ファイルは展開後に約62 MiBありますが、[Pagesの上限](https://developers.cloudflare.com/pages/platform/limits/#file-size)は1ファイル25 MiBです。そこで、カーネルやv86のWASMとは別に、Simulatorを `simulator-386.gz` として配信します。ブラウザが起動時に展開し、サイズとSHA-256を照合してからゲストへ渡します。[ブラウザ側の読み込み](https://github.com/susumutomita/TenkaCloud/blob/8a97f801ec53edf3d6b0b4b76c51e181a6f94ad9/examples/keep-it-cold/practice/shared-practice.mjs#L44)
+
+もう一つ困るのが、「画面は新しいのに、起動用のJavaScriptだけ古い」という組み合わせです。Pagesのビルド時に同梱ファイルのSHA-256を一つずつ照合し、起動用のJavaScriptは画面と同じコミットのものを使います。そのうえで、実際に置くファイルの内容から `practice/<id>/` のIDを作ります。たとえば起動処理だけを修正しても、ファイルの中身が変わるので参照先も変わります。これなら、ブラウザのキャッシュに古い起動ファイルが残っていても、新しい画面からはそのURLを読みません。[ハッシュの計算](https://github.com/susumutomita/TenkaCloud/blob/8a97f801ec53edf3d6b0b4b76c51e181a6f94ad9/scripts/landing/keep-it-cold-practice.ts#L43)・[Pagesへの配置](https://github.com/susumutomita/TenkaCloud/blob/8a97f801ec53edf3d6b0b4b76c51e181a6f94ad9/scripts/landing/stamp-asset-versions.ts#L161)
+
 ## 今できることと、まだできないこと
 
 [上級編](https://tenkacloud.com/keep-it-cold/?lang=ja&mode=practice)は公開済みです。本番のChromeでは、Linuxを起動し、ターミナルで `ls` を実行して `app`、`bin`、`logs` が返ることを確認しました。「アプリのログ」「AWSのログ」のボタンも、画面に保存した見本を出すのではなく、Linux内のファイルを読みます。どちらも本番で出力を確認できました。[公開時の変更（PR #3610）](https://github.com/susumutomita/TenkaCloud/pull/3610)
