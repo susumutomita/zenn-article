@@ -24,9 +24,7 @@ https://www.youtube.com/watch?v=PFSLLYyL_QE
 
 URLを開くだけで遊べるようにするには、まずシェルとSimulatorをどこで動かすかを決める必要がありました。リモートのLinuxに接続する手もありますが、それだと試しに来た人にも個別環境を払い出し、回収まで運営側で面倒を見ます。今回動かしたいのは、普通のシェルと、すでにGoで作っていた [TenkaCloud Simulator](https://github.com/susumutomita/TenkaCloudSimulator) です。そこで [v86](https://github.com/copy/v86) で x86 のLinuxをブラウザ内に起動し、その中で32ビット向けにビルドしたSimulatorを動かすことにしました。ゲーム画面はブラウザのページに残します。
 
-当初の演習画面では、フロントエンドで受け付けるコマンドを絞っていました。`pwd` が使えなかったのはそのためで、Linuxやv86で実行できないわけではありません。上級編ではこの制限を外し、画面のキーボード入力をゲストのシェルにそのまま届けます。
-
-実装では、xtermが `onData` で受け取った入力をゲストのシリアルに送り、`serial0-output-byte` で受け取った出力を同じ端末に表示します。`pwd` や `ls` を実行するのはゲストのシェルです。再挑戦するときは端末と入出力のリスナーを片付け、ゲストも起動し直します。[端末の入出力コード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/serial-display.mjs#L35)
+上級編のターミナルでは、xtermが `onData` で受け取った入力をゲストのシリアルに送り、`serial0-output-byte` で受け取った出力を同じ端末に表示します。`pwd` や `ls` を実行するのはゲストのシェルです。再挑戦するときは端末と入出力のリスナーを片付け、ゲストも起動し直します。[端末の入出力コード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/serial-display.mjs#L35)
 
 ターミナルはシリアルでゲストにつながりました。一方、AWS互換コンソールが操作するのは、ゲスト内でHTTPを待ち受けるSimulatorです。こちらには、ブラウザから別の経路を用意する必要がありました。
 
@@ -81,7 +79,7 @@ sequenceDiagram
 
 困るのは、応答を待っている途中でタイムアウトしたときです。書き込みが済んだのに応答だけ受け取れなかったかもしれません。タイムアウトを「保存失敗」と決めつけて再送すると、何が残っているのか分からなくなります。この演習では、応答が確認できなくなった時点でその通信路の利用を止め、演習環境の再起動を案内します。作業をやり直すことになるので使い勝手との引き換えですが、確認できていない更新を勝手に再送しないほうを選びました。
 
-この道を通せるのは、あらかじめ定義した操作とその引数だけです。コンソールから任意のURLやシェルコマンドは渡せません。だからといって、ターミナルで `pwd` を弾く必要はありません。二つの経路に分けたおかげで、制限を掛ける場所も明確になりました。[要求のキュー](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-mailbox.mjs#L8)・[操作の定義](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-contract.mjs)・[Go側の応答処理](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/guest/mailbox.go#L44)
+共有ファイル経由で受け付けるのは、コンソールが使う操作とその引数だけです。シェルへの入力は、コンソールを経由せずシリアルに送ります。[要求のキュー](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-mailbox.mjs#L8)・[操作の定義](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-contract.mjs)・[Go側の応答処理](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/guest/mailbox.go#L44)
 
 ## S3を保存できても、ゲームが復旧したことにはしない
 
