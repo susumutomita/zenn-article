@@ -24,7 +24,55 @@ https://www.youtube.com/watch?v=PFSLLYyL_QE
 
 URLを開くだけで遊べるようにするには、まずシェルとSimulatorをどこで動かすかを決める必要がありました。リモートのLinuxに接続する手もありますが、それだと試しに来た人にも個別環境を払い出し、回収まで運営側で面倒を見ます。今回動かしたいのは、普通のシェルと、すでにGoで作っていた [TenkaCloud Simulator](https://github.com/susumutomita/TenkaCloudSimulator) です。そこで [v86](https://github.com/copy/v86) で x86 のLinuxをブラウザ内に起動し、その中で32ビット向けにビルドしたSimulatorを動かすことにしました。ゲーム画面はブラウザのページに残します。
 
-上級編のターミナルでは、xtermが `onData` で受け取った入力をゲストのシリアルに送り、`serial0-output-byte` で受け取った出力を同じ端末に表示します。`pwd` や `ls` を実行するのはゲストのシェルです。再挑戦するときは端末と入出力のリスナーを片付け、ゲストも起動し直します。[端末の入出力コード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/serial-display.mjs#L35)
+### WASMで動かすのは、Linuxではなくx86マシン
+
+[v86](https://github.com/copy/v86)は、ブラウザ内にx86のPCを再現するエミュレーターです。ゲストのx86命令を実行し、一部を実行時にWASMへ変換します。ページが読み込む `v86.wasm` はそのエミュレーターで、Linuxのカーネルは別ファイルの `buildroot-bzimage68.bin` です。LinuxやGoのSimulatorを、ブラウザ向けにWASMへ移植したわけではありません。
+
+起動するコードは次の形です。ファイル名は配信時のもの、`absolute()` はこのJavaScriptファイルからの相対パスを解決する関数です。コード例は、関係する部分だけを抜き出しています。
+
+```js
+const vm = new V86({
+  wasm_path: absolute("v86.wasm"),
+  bios: { url: absolute("seabios.bin") },
+  vga_bios: { url: absolute("vgabios.bin") },
+  bzimage: { url: absolute("buildroot-bzimage68.bin"), async: false },
+  memory_size: 640 * 1024 * 1024,
+  filesystem: {},
+  autostart: true,
+  cmdline: "tsc=reliable random.trust_cpu=on noapic nolapic console=ttyS0",
+});
+```
+
+`filesystem: {}` で、ページとゲストがファイルを受け渡す領域も用意します。ゲストの起動処理はこの領域を 9P で `/mnt` にマウントし、`ttyS0` にシェルを出します。ページはシリアルに最初のプロンプトが出るのを待ち、配信ファイルを取得・検証して `vm.create_file()` で共有領域へ置きます。たとえばページから `/practice-start.sh` に置いたファイルは、ゲストから `/mnt/practice-start.sh` として見えます。
+
+```js
+await vm.create_file("/practice-start.sh", encoder.encode(boot));
+vm.serial0_send(". /mnt/practice-start.sh\n");
+```
+
+このスクリプトが、`linux/386` 向けにビルドしたSimulatorと補助バイナリを `/tmp` にコピーします。Simulatorを起動するのは次の一行です。
+
+```sh
+GOMAXPROCS=1 GOMEMLIMIT=350MiB /tmp/simulator \
+  -listen 127.0.0.1:4566 -token-file /tmp/keep-token >/tmp/sim.log 2>&1 &
+```
+
+Linuxが立ち上がっただけでは、まだ演習を始められません。Simulatorの応答を確認し、冷蔵庫の初期データを入れて、共有ファイルを監視する `console-op --mailbox` を起動します。その後、シェルに `PRACTICE_TOOLS_READY` を出し、ページが準備完了と判断します。[v86の起動とゲストの準備](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/shared-practice.mjs#L69-L98)・[9Pマウントとシリアル端末の設定](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/build/install-practice-serial.sh)・[ゲスト用バイナリのビルド](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/build/build-guest-tools.sh)
+
+### xtermはゲストの入出力を表示する
+
+xterm自体はシェルではありません。キーボード入力をエミュレーターのシリアルポートへ送り、ゲストから来た出力をxtermへ返します。次は入出力だけを抜き出した例です。実装では送信を1 KiBずつに分け、受信も描画フレームごとにまとめています。
+
+```js
+const input = terminal.onData((text) => {
+  const bytes = new TextEncoder().encode(text);
+  vm.serial0_send(String.fromCharCode(...bytes));
+});
+const output = (byte) => terminal.write(Uint8Array.of(byte));
+vm.add_listener("serial0-output-byte", output);
+```
+
+`pwd` や `ls` を実行するのは `ttyS0` につながったLinuxのシェルです。再挑戦するときは端末と入出力のリスナーを片付け、ゲストも起動し直します。[端末の入出力コード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/serial-display.mjs#L55-L83)
 
 ターミナルはシリアルでゲストにつながりました。一方、AWS互換コンソールが操作するのは、ゲスト内でHTTPを待ち受けるSimulatorです。こちらには、ブラウザから別の経路を用意する必要がありました。
 
@@ -74,6 +122,38 @@ sequenceDiagram
   Web->>Files: 17番の完成した応答を読む
   Web->>Web: AWS互換コンソールに結果を返す
 ```
+
+### S3の読み取り1回を、コードで追う
+
+例として、S3のアクセス許可画面でブロック設定を読み込むときの経路を追います。コンソールは通常の `fetch` と同じように `request(path, options)` を呼びますが、埋め込み版には `consoleRequest(vm)` を直列化して渡しています。画面側のリクエストは、次の順で処理されます。
+
+```js
+// path = "/" + practiceBucket + "?publicAccessBlock"、method = "GET"
+const op = consoleOperation(path, options);   // { kind: "s3-read" }
+const id = ++sequence;
+await vm.create_file(
+  `/console-request-${id}.json`,
+  new TextEncoder().encode(JSON.stringify(op)),
+);
+```
+
+共有ファイルに入るのは `{"kind":"s3-read"}` です。ブラウザからURLや認証情報を渡して、Goがそのまま中継する仕組みではありません。ゲスト側で操作名を見て、対象を演習用バケットに固定したHTTPリクエストを組み立てます。次はS3の読み取りに関わる部分をつないだ抜粋です。認証に使う一時トークンもゲスト内のファイルから読み、ページには返しません。
+
+```go
+// storageRequest: s3-read の場合
+method, path = http.MethodGet, "/"+exerciseBucket+"?publicAccessBlock"
+
+// performStorage: 実際にHTTPを送る
+req, err := http.NewRequest(method, endpoint+path, bytes.NewReader(body))
+if err != nil {
+    return 500, nil, errOperation
+}
+req.Header.Set("X-Simulator-Token", token)
+req.Header.Set("X-Simulator-Service", "s3")
+response, err := client.Do(req)
+```
+
+ここでの `endpoint` が、ゲスト内で起動した `http://127.0.0.1:4566` です。**SimulatorをHTTPで呼ぶのは、ページではなくLinux上のGoプロセス**です。Goはステータスと本文を応答ファイルに書き、ページがそれを読みます。S3の読み取りではXMLを `Response` として画面に返すので、コンソールは下の通信路がHTTPか共有ファイルかを意識せず表示できます。[画面への接続](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/shared-practice.mjs#L127-L157)・[操作名への変換](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-contract.mjs#L1-L29)・[S3へのHTTPリクエスト](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/guest/storage.go#L32-L76)・[応答の変換](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-mailbox.mjs#L42-L59)
 
 ファイル名に番号を付けるのは、16番の古い応答を17番の成功と取り違えないためです。最後にリネームするのは、ブラウザが書きかけのJSONを読まないようにするため。ブラウザ側は操作を一つずつ送り、ゲスト側も同じ順に処理します。
 
