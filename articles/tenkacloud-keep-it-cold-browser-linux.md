@@ -88,9 +88,21 @@ Simulatorはゲスト内のループバックで待ち受けています。ペ�
 
 上級編で「AWS → S3 → 演習用バケット → アクセス許可」と進み、「パブリックアクセスをブロック」を編集します。確認して保存すると、設定の4項目が先ほどの通信路を通り、ゲスト内のSimulatorのS3 APIに書き込まれます。復旧判定は、同じSimulatorからそのバケットの設定を読みます。
 
-たとえば、4項目のうち1項目だけを有効にしても保存自体は成功します。しかし復旧判定は通りません。4項目すべてを有効にするとS3の復旧条件を満たします。この違いを、公開したものと同じゲスト資産を使ったv86検証で確認しました。
+4項目のうち3項目だけを有効にしても、設定の保存は成功します。ただし、S3の復旧条件はまだ満たしません。[v86の受け入れテスト](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/build/check-practice-guest.mjs#L139-L154)では、次の順番で違いを確認しています。
 
-この構成なら、AWSタブから設定を変更する操作と、ゲームにおける復旧条件を独立に作れます。コンソール側に「正解のクリック」の通知を足す必要がありません。ログも同じ演習用SimulatorのCloudWatch Logsに置き、コンソールホームから `/tenkacloud/keep-it-cold` を開いて確認できるようにしました。
+1. 3項目をオン、1項目をオフにして保存する。S3 APIから4項目すべてを読み戻し、保存した値と一致することを確かめる。
+2. ゲーム側のS3復旧フラグが `false` のままであることを確かめる。
+3. 4項目すべてをオンにして保存し、同じ方法で読み戻す。今度はS3復旧フラグが `true` になる。これはS3の条件を満たしたという意味で、シナリオ全体のクリアは別に判定する。
+
+別の演習でも、あえて「正常に保存できるが、まだ直っていない設定」を1つ用意すると、画面で保存できることと採点が正しいことを区別してテストできます。
+
+手元でこのチェックを動かすには、[ビルド手順](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/README.md#build-and-acceptance)に沿って検証済みのランタイムパックとそのリリース用カーネルを用意し、`examples/keep-it-cold/practice` から実行します。実AWSへの接続は不要です。
+
+```sh
+node build/check-practice-guest.mjs VERIFIED_PACK_DIRECTORY RELEASE_KERNEL
+```
+
+ログも同じ演習用SimulatorのCloudWatch Logsに置き、コンソールホームから `/tenkacloud/keep-it-cold` を開いて確認できます。ここで見ているのはゲストが明示的に記録した演習イベントで、Lambdaのランタイムが自動収集した実行ログではありません。
 
 コードと検証記録：[S3設定をつないだ差分](https://github.com/susumutomita/TenkaCloud/pull/3634/files)・[CloudWatch Logsの変更](https://github.com/susumutomita/TenkaCloud/pull/3624)
 
