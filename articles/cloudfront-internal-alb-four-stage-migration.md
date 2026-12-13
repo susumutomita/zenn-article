@@ -26,7 +26,7 @@ flowchart LR
   B --> ECS
 ```
 
-公開側と内部側でターゲットグループを分けています。ターゲットグループは2台のALBで共有せず、ECSサービスに両方のグループを登録します。アプリを別バージョンにする必要はありませんが、ターゲットグループを追加・削除するとECSは新しいデプロイを始めます。切り替え時だけでなく、その前後でもタスク数、ヘルスチェック、デプロイの完了を確認します。[AWS：ECSで複数のターゲットグループを使う](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/register-multiple-targetgroups.html)
+公開側と内部側でターゲットグループを分けています。ターゲットグループは2台のALBで共有せず、ECSサービスに両方のグループを登録します。アプリを別バージョンにする必要はありませんが、ターゲットグループを追加・削除するとECSは新しいデプロイを始めます。この手順はECSのローリング更新を前提としています。`dual`での追加と`internal-only`での削除の両方で、稼働中のタスクを残したまま新しいタスクを起動できる余力があるか、ローリング更新の設定と照らし合わせます。ECSの更新が完了し、必要なタスク数とヘルスチェックが安定するまでは次の段へ進みません。[AWS：ECSで複数のターゲットグループを使う](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/register-multiple-targetgroups.html)
 
 ## 1回のデプロイで変えるのは1段だけ
 
@@ -67,6 +67,8 @@ function desiredTopology(mode: OriginMode) {
 内部ALB、専用のターゲットグループ、リスナー、VPCオリジンを追加します。CloudFrontの接続先には触りません。新しいグループにECSタスクが登録されて、必要なAZのターゲットがHealthyになるまで待ちます。この段階で実トラフィックが内部ALBに来ていなくても正常です。
 
 VPCオリジンには対応リージョン・AZと、サービス管理ENI用のプライベートIPv4の空きが必要です。VPCにインターネットゲートウェイは必要ですが、プライベートサブネットからインターネットへ経路を追加する必要はありません。戻り通信のエフェメラルポートをNACLで止めていないこと、既存の経路がgRPCやLambda@Edgeのオリジントリガーに依存していないことも確認します。[AWS：VPCオリジンの前提条件と制限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html)
+
+VPC Block Public Accessを使っている環境では、対象VPCやサブネットに適用される設定も事前に確認します。内部ALBのターゲットがHealthyでも、CloudFront VPCオリジンの通信はこの設定で遮断されることがあります。[AWS：VPC Block Public Accessが影響するサービス](https://docs.aws.amazon.com/vpc/latest/userguide/security-vpc-bpa-basics.html)
 
 ### 2. dual → vpc-origin：接続許可を作ってから切り替える
 
