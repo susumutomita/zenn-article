@@ -14,11 +14,11 @@ published: false
 
 この二つを同時にやろうとすると、画面を本物に似せるだけでは足りません。たとえばS3の画面で設定を保存したら、冷蔵庫のゲームは、保存ボタンを押したという通知ではなく、**S3に実際に保存された設定**を見て復旧を判断してほしい。その状態をブラウザだけでどう持つかが、この記事の話です。
 
-## ターミナルは、ブラウザに置いても普通のターミナルにしたかった
+## ブラウザにLinuxを持ち込む。端末の作り直しはその後だった
 
-上級編の端末で `pwd` が打てないという指摘は、分かりやすかったです。コマンド名を画面側で判定して返事をするなら、`pwd` を一つ追加しても、ファイルを探して、ログを読んで、パイプでつなげるたびに同じ問題が起こります。ここは演習用のフォームを育てるより、普通にシェルを使えるほうがいい。
+URLを開くだけで遊べるようにするには、まずシェルとSimulatorをどこで動かすかを決める必要がありました。リモートのLinuxに接続する手もありますが、それだと試しに来た人にも個別環境を払い出し、回収まで運営側で面倒を見ます。今回動かしたいのは、普通のシェルと、すでにGoで作っていた [TenkaCloud Simulator](https://github.com/susumutomita/TenkaCloudSimulator) です。そこで [v86](https://github.com/copy/v86) で x86 のLinuxをブラウザ内に起動し、その中で32ビット向けにビルドしたSimulatorを動かすことにしました。ゲーム画面はブラウザのページに残します。
 
-リモートのLinuxに接続する方法もあります。ただ、試しに来た人にも個別の環境が必要になり、払い出しから回収まで運営側が持つことになります。一方、今回持ち込みたいものは、シェルと、すでにGoで作っていた [TenkaCloud Simulator](https://github.com/susumutomita/TenkaCloudSimulator) です。それなら、その二つをユーザーのブラウザで動かせないかと考え、[v86](https://github.com/copy/v86) で x86 のLinuxを起動して、32ビット向けにビルドしたSimulatorをその中で動かすことにしました。ゲーム画面は、いままでどおりブラウザのページに残します。
+これでLinuxは起動しましたが、当初の画面では `pwd` すら打てませんでした。演習用に入力できるコマンドを絞っていたからです。`pwd` を一つ追加しても、ログを探したりパイプでつないだりするたびに、同じ制約にぶつかります。せっかく中でLinuxが動いているのだから、画面側でコマンドを選別せず、シェルに直接つなぐことにしました。
 
 ターミナルでは、xtermの `onData` をゲストのシリアルへ送り、`serial0-output-byte` で受け取った出力を同じ画面へ返します。入力された文字列をJavaScriptでコマンドに分解していないので、`pwd` も `ls` もゲストのシェルが実行します。操作しているのは参加者のPCのシェルではありません。再挑戦するときは、古いリスナーと端末を片付けて、ゲストごと起動し直します。[端末の入出力コード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/serial-display.mjs#L35)
 
@@ -35,6 +35,7 @@ flowchart TB
   subgraph Page["ブラウザ側"]
     Terminal["ターミナル（xterm）"]
     Console["AWS互換コンソール"]
+    Recovery["復旧判定（ブラウザ）"]
     Worker["Python Worker"]
     Game["ゲーム画面"]
   end
@@ -45,12 +46,14 @@ flowchart TB
   end
   Terminal <-->|シリアルTTY| Shell
   Console <-->|共有ファイル| Helper
+  Recovery <-->|共有ファイル：設定と保存済みコード| Helper
   Helper <-->|ゲスト内のHTTP API| Simulator
-  Helper -->|取得した状態| Worker
-  Worker -->|判定結果| Game
+  Recovery -->|保存済みコードと検証用の入力| Worker
+  Worker -->|計測値の実行結果| Recovery
+  Recovery -->|実行結果とS3・IAMの設定を照合| Game
 ```
 
-図の中でブラウザ側に残っているもう一つの処理が、Python Workerです。v86のWASMが担当するのはゲストCPUのエミュレーションで、Simulator自体はその中のLinuxプロセスです。それとは別に、ゲームの復旧判定ではブラウザ側のWorkerでPython/WASIを使います。後で、保存済みのLambdaの振る舞いを確かめるためです。
+v86のWASMが担当するのはゲストCPUのエミュレーションで、Simulatorはその中のLinuxプロセスです。復旧を判定するのはページ側です。ページが共有ファイル経由で保存済みのコードとS3・IAMの設定を読み戻し、コードだけを別のPython/WASI Workerで試します。そこで得た実行結果と設定をページ側で突き合わせて、ゲームに返します。[復旧判定のコード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/shared-practice.mjs#L153)
 
 共有ファイルを使うときは、要求と応答が別の操作と混ざらないようにします。たとえば17番のS3設定保存なら、ブラウザは `console-request-17.json` を置き、Go側は17番のファイルだけを読みます。応答は一度別名で書いて閉じ、書き終わってからブラウザの待っている名前に変更します。
 
