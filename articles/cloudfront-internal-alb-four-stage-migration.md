@@ -6,13 +6,15 @@ topics: ["aws", "cloudfront", "alb", "ecs", "cdk"]
 published: false
 ---
 
-公開APIの入口はCloudFrontのまま、背後のApplication Load Balancer（ALB）だけを非公開にしたい。こういうとき、稼働中のALBの設定を`internet-facing`から`internal`へ書き換えて終わりにはできません。CloudFormationではALBの`Scheme`を変更するとリソースが置き換わります。固定名を指定している場合は、同じ名前での置き換えもできません。[AWS：ALBのCloudFormation仕様](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-elasticloadbalancingv2-loadbalancer.html#cfn-elasticloadbalancingv2-loadbalancer-scheme)
+CloudFrontにWAFを置いていても、背後のALBまで同じ境界で守られているとは限りません。WAFが検査するのは、そのWAFを関連付けたCloudFrontディストリビューションを通ったリクエストです。今回守りたかったのは、APIを公開したまま、利用者からの通信が必ずその入口を通る構成です。
 
-ここでは、公開側を止めずに内部ALBを横に作り、経路を切り替え、最後に旧ALBを外す手順を説明します。題材はCloudFrontの後ろでECSサービスを動かす構成です。利用者のドメイン、アプリのリビジョン、データベースは切り替えの対象にしません。
+公開ALBのセキュリティグループをCloudFrontのマネージドプレフィックスリストに絞れば、接続元はCloudFrontに限定できます。ただし、このIP範囲は自分のディストリビューション専用ではありません。そこで、CloudFrontが付けた秘密のヘッダーをALBでも照合します。この構成は公開ALBを使う場合の有効な対策ですが、オリジンへの到達経路は残るので、ヘッダーを秘密に保ち、両側の設定を維持し続ける必要があります。オリジン名も、証明書の公開ログなどから知られ得るため、防御の前提にはできません。[AWS：公開ALBへのアクセス制限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)・[参考：AWSの入口構成とオリジンの保護](https://zenn.dev/anfangd/articles/aws-web-ingress-origin-protection)
 
-## 何を変えるのか
+CloudFront VPCオリジンを使えば、公開する入口はCloudFrontに残したまま、ALBをプライベートサブネットに置けます。移行の目的は、ALBに届いたあとでリクエストを拒否する仕組みだけに頼らず、インターネットからALBへ届く経路そのものをなくすことでした。ヘッダーの照合は移行後も残します。[AWS：オリジン保護の推奨構成](https://docs.aws.amazon.com/whitepapers/latest/aws-best-practices-ddos-resiliency/protecting-your-origin-bp1-bp5.html)
 
-移行前の公開ALBは、CloudFrontのオリジン向けマネージドプレフィックスリストに接続元を絞れます。ALBのリスナーで、CloudFrontが付けるカスタムヘッダーを照合する方法もあります。ただし、プレフィックスリストは自分のディストリビューション専用ではありません。移行後はCloudFront VPCオリジンを使い、ALB自体をプライベートサブネットへ置きます。ヘッダーの照合は残し、ネットワークで到達元を絞ることと、どの入口から来たリクエストを受け付けるかを分けます。[AWS：ALBオリジンへのアクセス制限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)
+## 稼働中のALBをどう入れ替えるか
+
+CloudFormationで既存ALBの`Scheme`を`internet-facing`から`internal`に変更すると、ALBは置き換えになります。固定名を指定している場合、同じ名前のままでは置き換えもできません。そこで、同じECSサービスを新旧のALBにつなぎ、新経路で応答を確認してから旧経路を外します。利用者が使うドメイン、アプリのリビジョン、データベースは変えません。[AWS：ALBのCloudFormation仕様](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-elasticloadbalancingv2-loadbalancer.html#cfn-elasticloadbalancingv2-loadbalancer-scheme)
 
 ```mermaid
 flowchart LR
