@@ -20,6 +20,18 @@ https://www.youtube.com/watch?v=PFSLLYyL_QE
 
 [以前の開発日記](https://zenn.dev/bull/articles/tenkacloud-simulator-devlog-20261126#ブラウザだけで競技を動かす)では、ブラウザ内のLinuxで演習を動かす案を書きました。今回はそれを一つのゲームで試した実装の話です。Linuxのターミナル、AWS互換コンソール、ゲームの復旧判定は別々に動きます。それでも、三つが同じ演習環境を操作しているようにするにはどうつなげばいいのか。まずは、演習環境をどこで動かすかから決めました。
 
+## 先に全体像：三つの実行場所と、二種類の状態
+
+運営側が配るのは、Cloudflare Pages上の静的ファイルだけです。プレイヤーが上級編を始めると、そのページが演習用のLinuxを1台起動します。そこで動くSimulatorがAWS互換APIの裏側です。これとは別に、修正したPythonコードを確認するためのWorkerを、判定時にページから起動します。
+
+| 実行場所 | 動くもの | 持つ状態・役割 |
+| --- | --- | --- |
+| ブラウザのページ | ゲーム、Reactで組んだAWS互換コンソール、xterm | タイマー、食材、画面表示。クラウドの設定はここを正とせず、Simulatorから読む |
+| v86内のLinux | BusyBoxのシェル、Go製Simulator、初期化・HTTP中継用のGoバイナリ | SSMの設定温度と営業モード、Lambdaの保存済みソース、S3・IAM・CloudWatch Logsの状態 |
+| ブラウザのWeb Worker | Python/WASIランタイムと復旧確認用ドライバー | 受け取った設定のスナップショットでハンドラーを実行し、結果だけ返す |
+
+Simulatorには `-state` を渡していないので、対象版の既定どおりSQLiteは `:memory:` です。ターミナルとコンソールを切り替えても同じSimulatorプロセスを使うので変更は残りますが、再挑戦やページの再読み込みをまたいで保存する設計ではありません。ページ側にある食材や制限時間はゲームの状態で、S3の設定とは別物です。[Simulatorの起動オプション](https://github.com/susumutomita/TenkaCloudSimulator/blob/eb86ff8629f352e06e273dce88d31b0756870f5b/cmd/simulator/main.go#L55-L63)・[ゲームの再挑戦と上級編の起動](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/web/app.js#L553-L620)
+
 ## ブラウザにLinuxを持ち込み、端末からシェルにつなぐ
 
 URLを開くだけで遊べるようにするには、まずシェルとSimulatorをどこで動かすかを決める必要がありました。リモートのLinuxに接続する手もありますが、それだと試しに来た人にも個別環境を払い出し、回収まで運営側で面倒を見ます。今回動かしたいのは、普通のシェルと、すでにGoで作っていた [TenkaCloud Simulator](https://github.com/susumutomita/TenkaCloudSimulator) です。そこで [v86](https://github.com/copy/v86) で x86 のLinuxをブラウザ内に起動し、その中で32ビット向けにビルドしたSimulatorを動かすことにしました。ゲーム画面はブラウザのページに残します。
@@ -58,6 +70,16 @@ GOMAXPROCS=1 GOMEMLIMIT=350MiB /tmp/simulator \
 ```
 
 Linuxが立ち上がっただけでは、まだ演習を始められません。Simulatorの応答を確認し、冷蔵庫の初期データを入れて、共有ファイルを監視する `console-op --mailbox` を起動します。その後、シェルに `PRACTICE_TOOLS_READY` を出し、ページが準備完了と判断します。[v86の起動とゲストの準備](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/shared-practice.mjs#L69-L98)・[9Pマウントとシリアル端末の設定](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/build/install-practice-serial.sh)・[ゲスト用バイナリのビルド](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/build/build-guest-tools.sh)
+
+### 起動後のLambda・S3・SSMは誰が作るか
+
+Linuxイメージに、演習用のクラウドリソースを入れたSQLiteファイルが入っているわけではありません。起動スクリプトは、Simulatorが応答してから `guest-seed` を引数なしで実行します。これがゲストの中からSimulatorのAPIを呼び、毎回同じ初期状態を作ります。
+
+- Lambdaには `guest/seed/controller.py` を `index.py` としてZIPに入れ、`CreateFunction` に渡します。ターミナルに置く調査用のソースも同じファイルから作ります。ただし、後からコンソールで編集しているのは調査用のコピーではなく、Simulatorに保存されているソースです。
+- SSMには設定温度 `70` と運用モード `maintenance` を保存します。ターミナルで `fridge cool 4` を実行すると、シェルスクリプトが `guest-seed cool` を呼び、同じSimulatorに `PutParameter` して `4` に戻します。ゲームの温度表示を直接書き換えていません。
+- S3には空の演習バケット、IAMには資格情報を含まない演習用のロール設定、CloudWatch Logsには演習ログ用のグループとストリームを用意します。どれもブラウザ内のゲストで完結します。
+
+起動後、ゲームは一定間隔でSimulatorから設定温度を読み戻します。コンソールを開いている間はこの定期読み取りを止め、操作中の通信と競合させません。読み取りに失敗した場合は前の表示を維持し、復旧したとは扱いません。[初期化とターミナル操作](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/guest/seed/main.go#L83-L151)・[ゲームが温度を読み戻す処理](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/web/app.js#L597-L619)
 
 ### xtermはゲストの入出力を表示する
 
@@ -155,6 +177,22 @@ response, err := client.Do(req)
 
 ここでの `endpoint` が、ゲスト内で起動した `http://127.0.0.1:4566` です。**SimulatorをHTTPで呼ぶのは、ページではなくLinux上のGoプロセス**です。Goはステータスと本文を応答ファイルに書き、ページがそれを読みます。S3の読み取りではXMLを `Response` として画面に返すので、コンソールは下の通信路がHTTPか共有ファイルかを意識せず表示できます。[画面への接続](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/shared-practice.mjs#L127-L157)・[操作名への変換](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-contract.mjs#L1-L29)・[S3へのHTTPリクエスト](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/guest/storage.go#L32-L76)・[応答の変換](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-mailbox.mjs#L42-L59)
 
+### 待ち行列と、応答を公開するタイミング
+
+Cloudscapeのコンポーネントには、画面上の操作から独立した `request` 関数を渡しています。実際に共有領域を使う部分は一度に一件だけにし、二つの操作が同時に来ても、順番に処理します。ここは[起動時の接続コード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/shared-practice.mjs#L127-L134)からの抜粋です。
+
+```js
+const rawRequest = consoleRequest(vm, { say });
+let queue = Promise.resolve();
+const request = (path, options) => {
+  const reply = queue.then(() => rawRequest(path, options));
+  queue = reply.then(() => undefined, () => undefined);
+  return reply;
+};
+```
+
+ページは150ms間隔で応答を探します。Go側は `/mnt` 内を番号順に見て、応答を `.console-part-17` などの一時ファイルへ書き、ファイルを閉じてから完成名にリネームします。HTTPでエラー応答を受け取った場合と、応答ファイル自体を18秒以内に受け取れなかった場合は区別します。前者は操作結果が分かっているので画面にエラーを返せますが、後者は更新が完了したか不明です。[ページ側の待ち処理](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/console-mailbox.mjs#L8-L39)・[Go側のファイル公開処理](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/guest/mailbox.go#L44-L65)
+
 ファイル名に番号を付けるのは、16番の古い応答を17番の成功と取り違えないためです。最後にリネームするのは、ブラウザが書きかけのJSONを読まないようにするため。ブラウザ側は操作を一つずつ送り、ゲスト側も同じ順に処理します。
 
 困るのは、応答を待っている途中でタイムアウトしたときです。書き込みが済んだのに応答だけ受け取れなかったかもしれません。タイムアウトを「保存失敗」と決めつけて再送すると、何が残っているのか分からなくなります。この演習では、応答が確認できなくなった時点でその通信路の利用を止め、演習環境の再起動を案内します。作業をやり直すことになるので使い勝手との引き換えですが、確認できていない更新を勝手に再送しないほうを選びました。
@@ -185,6 +223,33 @@ S3は設定を読み戻せば判定できましたが、Lambdaのコードは、
 
 実行前にSimulatorからソースと `RevisionId`、必要な設定を読み出し、Python/WASIのWorkerへ渡します。検証が終わったらもう一度リビジョンと設定を確認し、その間に別の版が保存されていたら結果を使いません。古い版で成功した結果を見て、いま保存されている版も直ったことにしないためです。[入力と復旧判定](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/parity.mjs#L31)・[Worker側の実行](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/recovery-runtime.mjs#L57)
 
+### 保存、実行、クリア判定を分ける
+
+Lambdaの編集画面が保存するのは、Simulatorが管理するソースとリビジョンです。復旧ボタンを押したときは、ページが次の順番で確認します。
+
+1. `recovery-snapshot` で保存済みソース・`RevisionId`・SSMの設定温度と営業モードを取得する。Go側でもSSMを読む前後でソースを比較し、途中で変わった場合は拒否する。
+2. `defense-readback` でS3の4項目が有効か、IAMの一時ポリシーが残っていないかを読む。
+3. そのソースと設定をWorkerに渡し、4℃、6℃、計測値なしの入力を試す。Python/WASIにはソースとライブラリを仮想ファイルとして渡し、入力JSONを標準入力から読ませる。ハンドラーの `boto3` が参照するSSMはスナップショット用の読み取り専用アダプターで、Workerがもう一度ネットワークでSSMを呼ぶわけではない。
+4. ソースのリビジョンとSSMの値を再取得し、実行前後で一致した場合だけ結果を使う。S3・IAM・計測値・営業モードの条件がそろい、ゲーム上で食材が残っていればクリアにする。
+
+たとえば手順3・4は[復旧確認の実装](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/shared-practice.mjs#L157-L176)でこうつながります。以下は表示用のメッセージなどを省いた抜粋です。
+
+```js
+const snapshot = await read();
+const defense = await (await request("/practice/defense-readback")).json();
+const proof = await assessRecoveryHandler(snapshot, runWorker);
+const current = await read();
+
+if (proof.revision !== current.RevisionId ||
+    snapshot.Setpoint !== current.Setpoint ||
+    snapshot.Mode !== current.Mode) {
+  throw Error("Revision changed");
+}
+// この後に defense と proof を practiceProgress に渡して復旧を判定
+```
+
+ここで再確認しているのはリビジョンとSSMの値です。S3・IAMまで含む一つのトランザクションを作っているわけではなく、ページがゲストを所有する練習モードの判定です。[スナップショットを作るGoコード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/guest/recovery.go#L25-L91)・[S3・IAMを読むGoコード](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/guest/defense_readback.go#L40-L110)・[Python/WASIへの入力](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/recovery-runtime.mjs#L27-L88)・[ゲーム側のクリア条件](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/web/app.js#L635-L657)
+
 ただし、現在のWorkerは演習用です。実行できるPythonコードはハッシュで既知の版に絞っており、任意のPythonプロジェクトやLambdaの実行環境を提供してはいません。採点を振る舞いで見るところまではできましたが、好きなコードをデプロイして同じように試せるようにするのは次の課題です。また、復旧結果は参加者のブラウザにあります。そのまま第三者が信頼できる大会スコアに使うなら、別途検証できる証跡やサーバー側の採点が要ります。
 
 ## 手元で動いたものを、URLを開いた人にも届ける
@@ -192,6 +257,12 @@ S3は設定を読み戻せば判定できましたが、Lambdaのコードは、
 ここまで手元で動いても、運営なしでURLを配るには、ブラウザが最初に受け取るものを静的サイトから配れる必要があります。試した版のSimulatorバイナリは展開後約62 MiBでした。[Cloudflare Pagesの1ファイル上限](https://developers.cloudflare.com/pages/platform/limits/#file-size) は25 MiBなので、バイナリをそのまま置くことはできません。そこでフロントのコードと別に `simulator-386.gz` を配り、ブラウザで展開して、サイズとSHA-256を確認してからLinux側に渡します。
 
 圧縮すれば配信できますが、もう一つ厄介なのが古いファイルのキャッシュです。コンソールだけ新しくなり、Goヘルパーが前のままだと、画面もLinuxも起動するのに保存だけできない、といった壊れ方をします。そのため、ビルド時に実際の配信ファイルの名前と内容からIDを作り、同じ世代を `practice/<id>/` にまとめています。起動スクリプトだけが変わっても新しいIDになり、「古いヘルパーと新しい画面」を組み合わせにくくなります。[配布ファイルとIDの生成](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/scripts/landing/keep-it-cold-practice.ts#L44)・[公開ファイルの組み立て](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/scripts/landing/stamp-asset-versions.ts#L195)
+
+### 配布物をどう組み立てるか
+
+配布物は一つの巨大なWASMではありません。BuildrootのLinuxイメージ、v86とBIOS、i686向けのSimulator、演習用のGoツール、コンソールのJS/CSS、復旧確認用のPython/WASIに分けています。Goツールは `GOOS=linux GOARCH=386 CGO_ENABLED=0` でビルドします。上級編のコンソールはSimulatorのソースをリビジョンで固定し、作業用コピーに埋め込み用の差分を当て、esbuildでゲームページから読み込めるESモジュールにします。Simulatorがゲスト内で配信する画面にブラウザを直接向けているわけではありません。
+
+配布前に `manifest.json` が規定のファイルを過不足なく列挙しているか、各ファイルのSHA-256とサイズが合うかを検査します。配信時は、ターミナルとコンソールの最終成果物を反映した内容からIDを作り、`practice/<id>/` にまとめます。ゲーム本体は `practice-config.js` の `practiceHref` を読み、上級編が始まるときだけそのディレクトリの `shared-practice.mjs` を読み込みます。初級編のページを開いただけで、LinuxやSimulatorをダウンロードする必要はありません。[コンソールのビルド](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/bundle-console.sh#L33-L57)・[マニフェスト検証とID生成](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/scripts/landing/keep-it-cold-practice.ts#L44-L96)・[最終配信の組み立て](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/scripts/landing/stamp-asset-versions.ts#L165-L244)・[固定したソース一覧](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/build/release-source-inventory.md)
 
 初回起動の重さは、この構成を選んだ代償です。シェルのプロンプトが出ても、バイナリの準備、Simulatorのヘルスチェック、演習データの投入が終わるまでは、コンソールを操作できません。初期化コマンドを長い一行でシリアルへ送ると対話入力に収まらなかったので、スクリプトは共有ファイルに置き、端末からは短い一行で起動しています。画面には各段階の実際のログを出し、待っている理由が少しでも分かるようにしました。[起動処理](https://github.com/susumutomita/TenkaCloud/blob/d8e8de126a91e2f7430f4097474d47c597dadad1/examples/keep-it-cold/practice/shared-practice.mjs#L22)
 
