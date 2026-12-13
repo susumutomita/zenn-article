@@ -6,11 +6,13 @@ topics: ["linux", "wasm", "aws", "tenkacloud"]
 published: false
 ---
 
-AWSの研修を作るとき、参加者ごとのアカウントや権限を準備するほど、試しに遊んでもらうハードルが上がります。逆に、全部をフロントエンドのボタンで作ると、今度はそこで覚えた操作を実務に持っていけない。TenkaCloudの「冷蔵庫を守る」演習で作りたかったのは、**URLを開くだけで始められるのに、上級編では本番に近い操作で直せる環境**でした。
+AWSの研修を作るとき、参加者ごとのアカウントや権限を準備するほど、試しに遊んでもらうハードルが上がります。逆に、全部をフロントエンドのボタンで作ると、今度はそこで覚えた操作を実務に持っていけない。TenkaCloudの「冷蔵庫をハッキングから守れ！」で作りたかったのは、**URLを開くだけで始められるのに、上級編では本番に近い操作で直せる環境**でした。
 
 実装してみると、v86でLinuxが起動するのは最初の一歩でした。ブラウザのJavaScriptからゲストの `127.0.0.1` にはつながらない。コンソールで保存した状態をゲームからも読まないと、結局「正解ボタン」に戻ってしまう。そして、ローカルで動いた数十MBのバイナリは、そのままでは静的ホスティングに置けない。
 
 この記事では、静的サイトに演習やプレイグラウンドを組み込みたい人に向けて、**端末の入出力、ブラウザとゲスト間の通信、操作結果の判定、配信**をそれぞれどう作ったかを書きます。冷蔵庫固有の話は、設計を説明するための実例です。
+
+[「冷蔵庫をハッキングから守れ！」初級編をプレー](https://tenkacloud.com/keep-it-cold/?lang=ja)
 
 ## まず、何を体験できれば成功か
 
@@ -32,14 +34,24 @@ AWSの研修を作るとき、参加者ごとのアカウントや権限を準�
 
 今回は3つ目を選びました。[v86](https://github.com/copy/v86)でx86のLinuxゲストを起動し、32ビットx86向けにビルドした[TenkaCloud Simulator](https://github.com/susumutomita/TenkaCloudSimulator)をゲスト内でプロセスとして動かします。ゲームの画面や状態表示をゲスト内へ移す必要はありません。
 
-```text
-ブラウザのページ                              v86のLinuxゲスト
-┌────────────────────────┐                   ┌─────────────────────────┐
-│ ゲーム画面・復旧判定   │                   │ シェル、演習ファイル    │
-│ xterm ─────────────────┼── シリアルTTY ───┼→ シェル                  │
-│ AWS風コンソール ───────┼── 共有ファイル ──┼→ Goヘルパー ─→ Simulator│
-│ 復旧用のPython Worker  │←─ 保存状態の読取 ┼───────────────┘          │
-└────────────────────────┘                   └─────────────────────────┘
+```mermaid
+flowchart TB
+  subgraph Page["ブラウザ側"]
+    Terminal["ターミナル（xterm）"]
+    Console["AWS互換コンソール"]
+    Worker["Python Worker"]
+    Game["ゲーム画面"]
+  end
+  subgraph Guest["v86内のLinux"]
+    Shell["Linuxシェル"]
+    Helper["Goヘルパー"]
+    Simulator["TenkaCloud Simulator"]
+  end
+  Terminal <-->|シリアルTTY| Shell
+  Console <-->|共有ファイル| Helper
+  Helper <-->|ゲスト内のHTTP API| Simulator
+  Helper -->|取得した状態| Worker
+  Worker -->|判定結果| Game
 ```
 
 よく混ざるのですが、この構成ではWASMが2か所にあります。**v86のWASMはCPUをエミュレートし、ゲストのSimulatorはLinuxプロセスとして動きます。** 復旧判定で使うPython/WASIは、それとは別にページ側のWorkerで動きます。Simulator自体をブラウザのJavaScriptに移植したわけではありません。
@@ -68,12 +80,18 @@ Simulatorはゲスト内のループバックで待ち受けています。ペ�
 
 ゲストに汎用のネットワーク接続を用意する案もありますが、この画面が必要とするのは演習用の数種類の操作です。そこで、ブラウザとLinuxの両方から見えるv86の共有ファイルを、小さな受け渡し箱にしました。
 
-```text
-ページ: console-request-17.json を置く
-ゲスト: 17番の要求を読み、SimulatorのAPIを呼ぶ
-ゲスト: .console-part-17 に応答を書いて閉じる
-ゲスト: console-reply-17.json にリネーム
-ページ: 17番の応答を読み、AWS風コンソールに結果を返す
+```mermaid
+sequenceDiagram
+  participant Web as ブラウザ
+  participant Files as 共有ファイル
+  participant Guest as Goヘルパー
+  Web->>Files: console-request-17.json を置く
+  Guest->>Files: 17番の要求を読む
+  Guest->>Guest: ゲスト内のSimulator APIを呼ぶ
+  Guest->>Files: .console-part-17 に応答を書き切る
+  Guest->>Files: console-reply-17.json にリネーム
+  Web->>Files: 17番の完成した応答を読む
+  Web->>Web: AWS互換コンソールに結果を返す
 ```
 
 理由があるのは、番号とリネームです。番号があれば直前の応答を次の操作に取り違えません。最終名は書き終えてから付けるので、ページ側は途中までしか書いていないJSONを成功応答として読みません。ページ側ではリクエストを直列化し、Go側も番号順に処理します。
