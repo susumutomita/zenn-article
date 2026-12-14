@@ -6,7 +6,7 @@ topics: ["ai", "claudecode", "codex", "github", "tenkacloud"]
 published: true
 ---
 
-有本さんの[「2026年末、私の現在のAIをつかった開発環境」](https://zenn.dev/singularity/articles/my-ai-dev-env-2026)を読んで、自分の開発環境もこのタイミングで書き残しておくことにしました。
+[「2026年末、私の現在のAIをつかった開発環境」](https://zenn.dev/singularity/articles/my-ai-dev-env-2026)を読んで、自分の開発環境もこのタイミングで書き残しておくことにしました。
 
 クラウド演習を開催するためのOSS「[TenkaCloud](https://github.com/susumutomita/TenkaCloud)」を開発しています。この一年で大きく変わったのは、使うモデル以上に、AIにどこまで任せるかです。以前は迷わず作業できるように手順や仕様を細かく残していましたが、古い仕様に引っ張られて、いまのコードを古い方針に戻そうとすることがありました。モデルを替えるたびに、そうした手順のうち、いまも必要なものを見直しています。
 
