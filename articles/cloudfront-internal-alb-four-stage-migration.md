@@ -1,5 +1,5 @@
 ---
-title: "公開ALBをinternalへ、安全に移行する。CloudFrontの切り替えと旧ALBの削除を分ける"
+title: "公開ALBを非公開にするための安全な移行手順"
 emoji: "🚦"
 type: "tech"
 topics: ["aws", "cloudfront", "alb", "ecs", "cdk"]
