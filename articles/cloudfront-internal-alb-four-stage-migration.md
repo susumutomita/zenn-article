@@ -3,7 +3,7 @@ title: "公開ALBをinternalへ、安全に移行する。CloudFrontの切り替
 emoji: "🚦"
 type: "tech"
 topics: ["aws", "cloudfront", "alb", "ecs", "cdk"]
-published: false
+published: true
 ---
 
 CloudFrontにWAFを置いていても、背後のALBまで同じ境界で守られているとは限りません。WAFが検査するのは、そのWAFを関連付けたCloudFrontディストリビューションを通ったリクエストです。今回守りたかったのは、APIを公開したまま、利用者からの通信が必ずその入口を通る構成です。
