@@ -6,11 +6,11 @@ topics: ["aws", "cloudfront", "alb", "ecs", "cdk"]
 published: true
 ---
 
-CloudFrontにWAFを置いていても、背後のALBまで同じ境界で守られているとは限りません。WAFが検査するのは、そのWAFを関連付けたCloudFrontディストリビューションを通ったリクエストです。今回守りたかったのは、APIを公開したまま、利用者からの通信が必ずその入口を通る構成です。
+CloudFrontの背後に公開ALBを置く場合、[CloudFrontが付ける専用のヘッダーをALBで確認する方法](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)があります。ヘッダーが一致しないリクエストは拒否できますが、ALBへ接続する経路は残ります。
 
-公開ALBのセキュリティグループをCloudFrontのマネージドプレフィックスリストに絞れば、接続元はCloudFrontに限定できます。ただし、このIP範囲は自分のディストリビューション専用ではありません。そこで、CloudFrontが付けた秘密のヘッダーをALBでも照合します。この構成は公開ALBを使う場合の有効な対策ですが、オリジンへの到達経路は残るので、ヘッダーを秘密に保ち、両側の設定を維持し続ける必要があります。オリジン名も、証明書の公開ログなどから知られ得るため、防御の前提にはできません。[AWS：公開ALBへのアクセス制限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)・[参考：AWSの入口構成とオリジンの保護](https://zenn.dev/anfangd/articles/aws-web-ingress-origin-protection)
+[オリジンの保護を整理した記事](https://zenn.dev/anfangd/articles/aws-web-ingress-origin-protection)を読んで知ったのが、CloudFrontのVPCオリジンです。これを使えば、APIの公開URLは変えず、ALBを非公開にして、インターネットからの直接経路そのものをなくせます。[AWS：VPCオリジン](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html)
 
-CloudFront VPCオリジンを使えば、公開する入口はCloudFrontに残したまま、ALBをプライベートサブネットに置けます。移行の目的は、ALBに届いたあとでリクエストを拒否する仕組みだけに頼らず、インターネットからALBへ届く経路そのものをなくすことでした。ヘッダーの照合は移行後も残します。[AWS：オリジン保護の推奨構成](https://docs.aws.amazon.com/whitepapers/latest/aws-best-practices-ddos-resiliency/protecting-your-origin-bp1-bp5.html)
+この記事では、稼働中のAPIを止めずに移行したときの手順を紹介します。内部ALBを作る、CloudFrontを切り替える、旧ALBを外す。この3つを別々に行うことで、新経路の動作を確かめる間も、旧経路を切り戻し先として残せます。
 
 ## 稼働中のALBをどう入れ替えるか
 
@@ -85,7 +85,7 @@ VPCオリジンを作成済み
 
 SGの名前だけで検索すると別VPCのものを拾うので、VPC IDで絞り、期待した結果が1件でなければ止めます。見つからないからといって全許可を足しません。作成タイミングが環境で合わない場合は、公開側を維持したまま、AWSの手順に沿って検証用ディストリビューションや公式の初期接続手順を検討します。内部ALBのSGはCloudFront側からの必要なポートだけを受け、ECS側のSGは内部ALBからのアプリポートを許可します。[AWS：VPCオリジンのSG設定](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html#vpc-origins-prerequisites)
 
-この段が、利用者への影響が出る切り替えです。CloudFrontのステータスが`Deployed`になったあと、既存ドメインから、認証ありの成功と認証なしの拒否を確認します。普段のリクエストと同じHTTPメソッドや本文でも検証します。キャッシュヒットでは、新しいオリジンへの到達を確認できません。キャッシュされない確認用リクエストを通し、内部ALBのアクセスログで受信を確認します。旧ALBのリクエストが減ったことも確認し、監視の対象を新しいALBへ移します。
+移行後も、既存のヘッダー照合は残しました。この段が、利用者への影響が出る切り替えです。CloudFrontのステータスが`Deployed`になったあと、既存ドメインから、認証ありの成功と認証なしの拒否を確認します。普段のリクエストと同じHTTPメソッドや本文でも検証します。キャッシュヒットでは、新しいオリジンへの到達を確認できません。キャッシュされない確認用リクエストを通し、内部ALBのアクセスログで受信を確認します。旧ALBのリクエストが減ったことも確認し、監視の対象を新しいALBへ移します。
 
 ### 3. vpc-origin → internal-only：旧経路だけを外す
 
