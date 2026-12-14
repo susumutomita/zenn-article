@@ -10,7 +10,7 @@ CloudFrontの背後に公開ALBを置く場合、[CloudFrontが付ける専用�
 
 [オリジンの保護を整理した記事](https://zenn.dev/anfangd/articles/aws-web-ingress-origin-protection)を読んで知ったのが、CloudFrontのVPCオリジンです。これを使えば、APIの公開URLは変えず、ALBを非公開にして、インターネットからの直接経路そのものをなくせます。[AWS：VPCオリジン](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html)
 
-この記事では、稼働中のAPIを止めずに移行するために、実際に取った手順を紹介します。内部ALBを作る、CloudFrontを切り替える、旧ALBを外す。この3つを別々に行うことで、新経路の動作を確かめる間も、旧経路を切り戻し先として残せます。
+この記事では、稼働中のAPIを止めずに移行したときの手順を紹介します。内部ALBを作る、CloudFrontを切り替える、旧ALBを外す。この3つを別々に行うことで、新経路の動作を確かめる間も、旧経路を切り戻し先として残せます。
 
 ## 稼働中のALBをどう入れ替えるか
 
