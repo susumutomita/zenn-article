@@ -16,7 +16,7 @@ published: true
 
 https://www.youtube.com/watch?v=tdjIIdOnmWg
 
-[上級編を開く](https://tenkacloud.com/keep-it-cold/?lang=ja&mode=practice)
+[上級編のクリア動画をYouTubeで見る](https://youtu.be/tdjIIdOnmWg)・[上級編を開く](https://tenkacloud.com/keep-it-cold/?lang=ja&mode=practice)
 
 ## 初級編：冷蔵庫で何が起きたのか
 
@@ -282,7 +282,7 @@ if (proof.revision !== current.RevisionId ||
 
 ## 上級編の動画で確認したこと
 
-動画の上級編では、Chromeで `pwd` を実行してLinuxが応答することを確認し、冷蔵庫の設定を4℃に戻しました。続いてAWS互換コンソールで、検証済みの温度を厨房に送るようLambdaを修正し、S3の公開をブロックして、IAMの一時ポリシーを外しました。最後に営業を再開し、ゲームの結果画面で85点・1分01秒を確認しました。計測されたクリアタイムに初回起動の待ち時間は含まれません。
+動画の上級編では、Chromeで`pwd`を実行してLinuxが応答することを確認し、冷蔵庫の設定を4℃に戻しました。続いてAWS互換コンソールで、検証済みの温度を厨房に送るようLambdaを修正し、S3の公開をブロックして、IAMの一時ポリシーを外しました。最後に営業を再開し、ゲームの結果画面で85点・1分01秒を確認しました。計測されたクリアタイムに初回起動の待ち時間は含まれません。
 
 S3では、画面の「保存」を成功の条件にしていません。保存後にSimulatorから設定を読み直し、公開をブロックする4項目がすべて有効になっていることを確認します。Lambdaも同じで、保存できた段階では復旧にせず、保存したリビジョンを実行して、渡した温度が厨房向けの応答に入ることを確認します。
 
