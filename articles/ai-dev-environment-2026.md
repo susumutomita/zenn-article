@@ -3,7 +3,7 @@ title: "2026年末のAI開発環境：Issueを渡し、コードを正本にす�
 emoji: "🛠️"
 type: "tech"
 topics: ["ai", "claudecode", "codex", "github", "tenkacloud"]
-published: false
+published: true
 ---
 
 AIにコードを書かせるようになって、リポジトリに残すものが減りました。以前は仕様書も残していましたが、一度決めた方針を変えたあとも、AIが古い経緯を現在の仕様として読み、そちらに実装を寄せることがありました。説明を足したはずなのに、次に開発するときの邪魔になっていたわけです。
