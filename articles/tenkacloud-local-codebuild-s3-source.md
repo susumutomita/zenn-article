@@ -1,20 +1,20 @@
 ---
-title: "一つのローカルエンドポイントでS3からCodeBuildへZIPを渡す"
+title: "1つのローカルエンドポイントでS3からCodeBuildへZIPを渡す"
 emoji: "📦"
 type: "tech"
 topics: ["aws", "codebuild", "s3", "go", "tenkacloud"]
 published: true
 ---
 
-ローカルでビルドを試すとき、`StartBuild` が成功しただけでは、S3からソースを取れたかは分かりません。確認したかったのは、本番と同じAWS CLIやSDKでS3にZIPを置き、CodeBuildのプロジェクトロールに読み取りを許可したときだけビルドが進むことです。同じ手順で、権限が足りない場合にどこで止まるかまで見たい。
+ローカルでビルドを試すとき、`StartBuild`が成功しただけでは、S3からソースを取れたかは分かりません。確認したかったのは、本番と同じAWS CLIやSDKでS3にZIPを置き、CodeBuildのプロジェクトロールに読み取りを許可したときだけビルドが進むことです。同じ手順で、権限が足りない場合にどこで止まるかまで見たい。
 
-[TenkaCloudSimulator](https://github.com/susumutomita/TenkaCloudSimulator) では、S3を別プロセスのAWS Emulatorに任せ、IAMとCodeBuildはSimulatorで動かしました。この記事では、CLIの接続先を一つに保ちながら、この三つのサービスをどうつないだかを説明します。CodeBuildのプロジェクトとサービスロールを設定したことがある方向けです。
+[TenkaCloudSimulator](https://github.com/susumutomita/TenkaCloudSimulator)では、S3を別プロセスのAWS Emulatorに任せ、IAMとCodeBuildはSimulatorで動かしました。この記事では、CLIの接続先を1つに保ちながら、この三つのサービスをどうつないだかを説明します。CodeBuildのプロジェクトとサービスロールを設定したことがある方向けです。
 
-## 接続先は一つ、サービスの実装は二つ
+## 接続先は1つ、サービスの実装は二つ
 
 今回の構成では、CLIはどのサービスにも同じURLで接続します。受け口のSimulatorが、SigV4署名のスコープに含まれるサービス名を見て、検証済みのリクエストを対応する実装に渡します。S3を呼ぶときだけCLIの設定を変える必要はありません。[AWS SDKのエンドポイント設定](https://docs.aws.amazon.com/sdkref/latest/guide/feature-ss-endpoints.html)
 
-起動時の振り分けは、次の3行で表しています。`*` は対応するサービスの既定の行き先で、サービス名を指定した行が優先されます。
+起動時の振り分けは、次の3行で表しています。`*`は対応するサービスのデフォルトの行き先で、サービス名を指定した行が優先されます。
 
 ```text
 --aws-route '*=aws-emulator'
@@ -26,7 +26,7 @@ published: true
 
 ## ZIPを置いて、どこで失敗するかを見る
 
-ビルド入力は、S3の `input.zip` です。ZIPに `dist/file` と次の `buildspec.yml` を入れます。この例は標準モードで動きます。`test -s` はアーカイブ内のファイルを検査する対応コマンドで、ホストのシェルを実行するわけではありません。
+ビルド入力は、S3の`input.zip`です。ZIPに`dist/file`と次の`buildspec.yml`を入れます。この例は標準モードで動きます。`test -s`はアーカイブ内のファイルを検査する対応コマンドで、ホストのシェルを実行するわけではありません。
 
 ```yaml
 version: 0.2
@@ -36,19 +36,19 @@ phases:
       - test -s dist/file
 ```
 
-CodeBuildのプロジェクトには、入力元の `type: S3` と `location: バケット名/input.zip`、サービスロールを指定します。プロジェクトがソースを参照する形は、[AWSのProjectSource API](https://docs.aws.amazon.com/codebuild/latest/APIReference/API_ProjectSource.html) に合わせています。
+CodeBuildのプロジェクトには、入力元の`type: S3`と`location: バケット名/input.zip`、サービスロールを指定します。プロジェクトがソースを参照する形は、[AWSのProjectSource API](https://docs.aws.amazon.com/codebuild/latest/APIReference/API_ProjectSource.html)に合わせています。
 
-`StartBuild` を受けると、SimulatorはプロジェクトロールがCodeBuildを信頼していることと、対象オブジェクトへの `s3:GetObject` が許可されていることを確認します。許可されて初めて、選択したS3の実装からZIPを取得します。このロールの確認はSimulator側で行います。別プロセスがロールを引き受けるわけではありません。
+`StartBuild`を受けると、SimulatorはプロジェクトロールがCodeBuildを信頼していることと、対象オブジェクトへの`s3:GetObject`が許可されていることを確認します。許可されて初めて、選択したS3の実装からZIPを取得します。このロールの確認はSimulator側で行います。別プロセスがロールを引き受けるわけではありません。
 
-その後、`BatchGetBuilds` のフェーズを見ると、ZIPを取れなかったのか、それとも取った後にコマンドが失敗したのかを区別できます。[統合テスト](https://github.com/susumutomita/TenkaCloudSimulator/blob/52f11f961ce5c9adb0b1b314bd0660356a6a0ab7/test/e2e/codebuild_service_routes.py) が検査するのは次の3通りです。
+その後、`BatchGetBuilds`のフェーズを見ると、ZIPを取れなかったのか、それとも取った後にコマンドが失敗したのかを区別できます。[統合テスト](https://github.com/susumutomita/TenkaCloudSimulator/blob/52f11f961ce5c9adb0b1b314bd0660356a6a0ab7/test/e2e/codebuild_service_routes.py)が検査するのは次の3通りです。
 
-| 操作 | `DOWNLOAD_SOURCE` | `BUILD` |
+| 操作 |`DOWNLOAD_SOURCE`|`BUILD`|
 | --- | --- | --- |
-| 読み取りを許可し、`test -s dist/file` を実行 | `SUCCEEDED` | `SUCCEEDED` |
-| ZIPはそのまま、コマンドを `exit 7` に変更 | `SUCCEEDED` | `FAILED` |
-| オブジェクトの読み取り許可を外し、新規ビルドを開始 | `FAILED` | 開始しない |
+| 読み取りを許可し、`test -s dist/file`を実行 |`SUCCEEDED`|`SUCCEEDED`|
+| ZIPはそのまま、コマンドを`exit 7`に変更 |`SUCCEEDED`|`FAILED`|
+| オブジェクトの読み取り許可を外し、新規ビルドを開始 |`FAILED`| 開始しない |
 
-12月15日にマージされた [PR #791の検証記録](https://github.com/susumutomita/TenkaCloudSimulator/pull/791) では、統合候補でAWS CLIとSDKを一つのエンドポイントに向け、10 MiBを超える合成ZIPの取得とビルドを確認しました。表は標準モードのテストの期待値です。ここで使っているAPIは [StartBuild](https://docs.aws.amazon.com/codebuild/latest/APIReference/API_StartBuild.html) と [BatchGetBuilds](https://docs.aws.amazon.com/codebuild/latest/APIReference/API_BatchGetBuilds.html) で、表の実行結果はSimulatorについてのものです。
+12月15日にマージされた[PR #791の検証記録](https://github.com/susumutomita/TenkaCloudSimulator/pull/791)では、統合候補でAWS CLIとSDKを1つのエンドポイントに向け、10 MiBを超える合成ZIPの取得とビルドを確認しました。表は標準モードのテストの期待値です。ここで使っているAPIは[StartBuild](https://docs.aws.amazon.com/codebuild/latest/APIReference/API_StartBuild.html)と[BatchGetBuilds](https://docs.aws.amazon.com/codebuild/latest/APIReference/API_BatchGetBuilds.html)で、表の実行結果はSimulatorについてのものです。
 
 ## Node.jsを実行する場合はワーカーを分ける
 
@@ -58,11 +58,11 @@ ZIPにファイルがあるかを確かめるだけなら、標準モードで�
 
 ## 同じチェックをローカルで走らせる
 
-対象はSimulatorのコミット [52f11f9](https://github.com/susumutomita/TenkaCloudSimulator/commit/52f11f961ce5c9adb0b1b314bd0660356a6a0ab7) です。数値のループバックアドレス上で使い捨てのAWS Emulatorを起動し、`EMULATOR_DIR` にそのローカルのポートディレクトリの絶対パスを設定します。AWS CLI v2とPython 3を用意し、リポジトリのルートで実行します。実AWSの認証情報は使いません。
+対象はSimulatorのコミット[52f11f9](https://github.com/susumutomita/TenkaCloudSimulator/commit/52f11f961ce5c9adb0b1b314bd0660356a6a0ab7)です。数値のループバックアドレス上で使い捨てのAWS Emulatorを起動し、`EMULATOR_DIR`にそのローカルのポートディレクトリの絶対パスを設定します。AWS CLI v2とPython 3を用意し、リポジトリのルートで実行します。実AWSの認証情報は使いません。
 
 ```sh
 make build
 python3 -B test/e2e/codebuild_service_routes.py "$EMULATOR_DIR"
 ```
 
-このテストが起動するのは標準モードです。まず権限を持つロールでZIPを読めることを確認し、次に同じオブジェクトの許可だけを外して `DOWNLOAD_SOURCE` で止まることを確認できます。正常経路と失敗経路で、CLIの接続先もS3オブジェクトも変えずに比べられます。
+このテストが起動するのは標準モードです。まず権限を持つロールでZIPを読めることを確認し、次に同じオブジェクトの許可だけを外して`DOWNLOAD_SOURCE`で止まることを確認できます。CLIの接続先とS3オブジェクトを固定したまま、成功と失敗を比べられます。
