@@ -8,7 +8,7 @@ published: true
 
 ローカルでビルドを試すとき、`StartBuild`が成功しただけでは、S3からソースを取れたかは分かりません。確認したかったのは、本番と同じAWS CLIやSDKでS3にZIPを置き、CodeBuildのプロジェクトロールに読み取りを許可したときだけビルドが進むことです。同じ手順で、権限が足りない場合にどこで止まるかまで見たい。
 
-[TenkaCloudSimulator](https://github.com/susumutomita/TenkaCloudSimulator)では、S3を別プロセスのAWS Emulatorに任せ、IAMとCodeBuildはSimulatorで動かしました。この記事では、CLIの接続先を1つに保ちながら、この三つのサービスをどうつないだかを説明します。CodeBuildのプロジェクトとサービスロールを設定したことがある方向けです。
+[TenkaCloudSimulator](https://github.com/susumutomita/TenkaCloudSimulator)では、S3を別プロセスのAWS Emulatorに任せ、IAMとCodeBuildはSimulatorで動かしました。この記事では、CLIの接続先を1つに保ちながら、この3つのサービスをどうつないだかを説明します。CodeBuildのプロジェクトとサービスロールを設定したことがある方向けです。
 
 ## 接続先は1つ、サービスの実装は二つ
 
