@@ -138,6 +138,18 @@ HTTPSでページを開き、マニフェストと両方のPNGが取得できる
 
 対応ブラウザでボタンを押し、ブラウザの確認画面が開くことと、キャンセルしても元のページを使えることを確認します。新APIは[デスクトップ版Chrome・Edge 158以降](https://blogs.windows.com/msedgedev/2026/12/10/making-the-web-a-better-place-to-discover-and-install-apps/)で使えますが、管理ポリシーなどでインストールできない場合もあります。
 
+ボタンが出ないときは、ブラウザ名だけで判断せず、開発者ツールのコンソールで次を確かめます。
+
+```js
+({
+  secureContext: window.isSecureContext,
+  webInstall: typeof navigator.install,
+  standalone: matchMedia("(display-mode: standalone)").matches,
+})
+```
+
+`webInstall`が`undefined`なら、そのブラウザでは新APIを呼べません。従来のインストールイベントも届かなければ、試作はボタンを表示しません。Mac版Diaは[v1.61.0でChromium M159を採用](https://www.diabrowser.com/changelog/mac/1-61-0)していますが、エンジンのバージョンだけでは製品としてどの機能を有効にしているか分かりません。Diaからのインストールは未確認です。
+
 ### 登録と再起動
 
 承認したら、Chromeなら`chrome://apps`、Edgeなら`edge://apps`でアプリの登録を確認します。一度ウィンドウを閉じ、一覧から起動し直して、アドレスバー付きのタブではなく専用ウィンドウになり、想定したオリジンを開くことを確かめます。[Chromeのアプリ管理](https://support.google.com/chrome/answer/9658361)・[Edgeのアプリ管理](https://support.microsoft.com/en-us/edge/install-manage-or-uninstall-apps-in-microsoft-edge)
