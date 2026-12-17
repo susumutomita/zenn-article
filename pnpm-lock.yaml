@@ -12,8 +12,8 @@ importers:
   .:
     dependencies:
       zenn-cli:
-        specifier: ^0.5.18
-        version: 0.5.18(@types/markdown-it@14.2.0)(supports-color@10.2.2)
+        specifier: ^0.5.20
+        version: 0.5.20(@types/markdown-it@14.2.0)(supports-color@10.2.2)
     devDependencies:
       '@textlint-ja/textlint-rule-preset-ai-writing':
         specifier: ^1.6.1
@@ -3121,13 +3121,13 @@ packages:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
     engines: {node: '>=0.4'}
 
-  zenn-cli@0.5.18:
-    resolution: {integrity: sha512-KYpjG2TLyuVH33KLJ5I217W6s630FSbhTfY1wNgHgr+WkUrPbxkbp+dA18kmu9cL8aj3xSwr63MrcQh9lujexA==}
+  zenn-cli@0.5.20:
+    resolution: {integrity: sha512-YW26KLI302r2Zs5WS9id5hENJJKi0mu0cLblPKcrQRvK6SlhurpH7Ogdd0cu3oMmxYoOaoIVGJ2s0ZwlMvDsmw==}
     engines: {node: '>=22.12.0'}
     hasBin: true
 
-  zenn-markdown-html@0.5.18:
-    resolution: {integrity: sha512-0sb73utQLtV/zUM6LV/BIyC4c/DHkKMKDrOK9Txqu/JXDb8ZjcUoG40q+SmJb6dC44b+TWtWjkZ3b851nLSneA==}
+  zenn-markdown-html@0.5.20:
+    resolution: {integrity: sha512-9bcN7WTaoWL404+xPb5vHT/beatgUbZS5T1UFUUvZRLbev/J/DHtw4m4+S8AZv8pGfGu6yGeaUHdzuS3ZHhKvg==}
     engines: {node: '>=22.12.0'}
 
   zlibjs@0.3.1:
@@ -7141,7 +7141,7 @@ snapshots:
 
   xtend@4.0.2: {}
 
-  zenn-cli@0.5.18(@types/markdown-it@14.2.0)(supports-color@10.2.2):
+  zenn-cli@0.5.20(@types/markdown-it@14.2.0)(supports-color@10.2.2):
     dependencies:
       '@ai-sdk/amazon-bedrock': 5.0.141(zod@4.6.7)
       '@ai-sdk/anthropic': 4.0.104(zod@4.6.7)
@@ -7171,7 +7171,7 @@ snapshots:
       open: 11.0.4
       package-manager-detector: 1.8.0
       ws: 8.22.0
-      zenn-markdown-html: 0.5.18(@types/markdown-it@14.2.0)
+      zenn-markdown-html: 0.5.20(@types/markdown-it@14.2.0)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@types/markdown-it'
@@ -7180,7 +7180,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  zenn-markdown-html@0.5.18(@types/markdown-it@14.2.0):
+  zenn-markdown-html@0.5.20(@types/markdown-it@14.2.0):
     dependencies:
       cheerio: 1.2.0
       markdown-it: 15.0.3
