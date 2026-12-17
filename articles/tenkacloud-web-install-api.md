@@ -3,7 +3,7 @@ title: "Web Install APIがMacにアプリを作る仕組みをChromiumのコー�
 emoji: "📲"
 type: "tech"
 topics: ["pwa", "chrome", "javascript", "cloudflare", "tenkacloud"]
-published: false
+published: true
 ---
 
 TenkaCloudは、ブラウザからクラウドやセキュリティの演習を始められるOSSです。初めての人には、URLを開くだけで試してもらいたい。一方、何度も使うなら、毎回URLを探さずMacのDockから開けると便利です。[Web Install APIの紹介記事](https://www.publickey1.jp/blog/26/webweb_install_apichromeedge.html)を読んで、トップページに任意のインストールボタンを置くことにしました。
