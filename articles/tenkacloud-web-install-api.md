@@ -90,12 +90,6 @@ Macの[`WebAppShortcutCreator`](https://github.com/chromium/chromium/blob/158.0.
 
 Blinkが入口を持っていても、その先で確認画面を出す処理、プロファイルへ記録する処理、OSに登録する処理が必要です。Chromiumをベースにしているだけでは、製品がその経路を提供しているかまでは分かりません。また、Chrome自身でも、[マニフェストの検証後にプロファイルでインストールできるかを確認](https://github.com/chromium/chromium/blob/158.0.8127.89/chrome/browser/web_applications/web_install_service_impl.cc#L737-L761)します。シークレットやゲストなど、インストールを提供しないプロファイルでは先に進みません。この違いが、ボタンの表示、確認画面、Macへの登録を別々に検証する理由です。
 
-## 配信側で変える箇所
-
-この試作にALBはありません。すでにCloudFrontとALBを通してWebアプリを提供している場合も、配信するファイルを既存のHTTPS公開URLから取得できるようにすれば同じです。例えば、HTMLとマニフェストはCloudFrontの静的オリジンから配り、`/api/*`は既存のALBに転送する構成なら、インストール用のファイルを静的オリジンへ追加します。HTMLもALBの先で配っているなら、そのアプリに静的ファイルを追加します。インストールのためにALBを公開したり、別のポートを開けたりする必要はありません。
-
-ここで変えるのは起動の入口だけです。APIの認証や認可には、引き続き既存の仕組みが必要です。[別記事：公開ALBを非公開にするための安全な移行手順](https://github.com/susumutomita/zenn-article/blob/9dbefae68ef6090f30ef2b5680a421aae791976f/articles/cloudfront-internal-alb-four-stage-migration.md)で扱ったオリジンの保護とも切り離して考えられます。
-
 ## 1. マニフェストで、アプリの名前と起動先を決める
 
 日英のトップページで同じマニフェストを参照します。どちらから追加しても、同じサイトの同じアプリとして扱うためです。
