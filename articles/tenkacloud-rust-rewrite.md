@@ -3,7 +3,7 @@ title: "大会を開く処理が2つあったので、TenkaCloudをRustで設計
 emoji: "🦀"
 type: "tech"
 topics: ["rust", "typescript", "cloudflare", "claudecode", "tenkacloud"]
-published: false
+published: true
 ---
 
 [TenkaCloud](https://github.com/susumutomita/TenkaCloud)という、クラウドの障害対応やセキュリティを競技形式で学ぶOSSを作っています。12月の終わりに、これをTypeScriptからRustへ書き換えました。最初のRustのコミットから、TypeScriptのパッケージを消し終えるまで約2日です。実装はClaude Opus 5.6に任せました。
