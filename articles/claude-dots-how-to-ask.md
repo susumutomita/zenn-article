@@ -3,7 +3,7 @@ title: "AIごとに頼み方を変えていたので、公式ガイドと答え�
 emoji: "📮"
 type: "tech"
 topics: ["claudecode", "codex", "chatgpt", "ai", "tenkacloud"]
-published: false
+published: true
 ---
 
 クラウドの競技会を開くためのOSS「[TenkaCloud](https://github.com/susumutomita/TenkaCloud)」を、ほとんどAIに書いてもらっています。頼む相手は2つです。ひとつはClaude Code。もうひとつはChatGPTのDotsです。Dotsにはメールで頼みます。すると仕事をいくつかの担当に分け、Codexも使って並行で進め、結果をメールで返してくれます。
